@@ -6,8 +6,8 @@ Detektor berkeliling, membaca semua rambu, lalu membandingkannya dengan
 rambu bawaan sistem, dan bukan buatan petugas pemulihan = dicurigai.
 
 Struktur file:
-  - fungsi MURNI  : cek_flow_rule(), cek_kemacetan()  -> bisa dites tanpa Ryu
-  - fungsi TIPIS  : ambil_flow(), cek_semua()         -> BELUM DIUJI ke Ryu asli
+- fungsi MURNI  : cek_flow_rule(), cek_kemacetan()  -> bisa dites tanpa Ryu
+- fungsi TIPIS  : ambil_flow(), cek_semua()         -> memanggil REST API Ryu
 Semua angka diambil dari config.py (jangan menulis ulang di sini).
 """
 import json
@@ -16,10 +16,8 @@ import time
 
 import config
 
-# Nama node ujung jalur sesuai kontrak data (bukan angka konfigurasi jaringan).
-# USULAN: pindahkan ke config.py sebagai SOURCE_NODE dan TARGET_NODE.
-SOURCE_NODE = 's1'
-TARGET_NODE = 's4'
+SOURCE_NODE = getattr(config, 'SOURCE_NODE', 's1')
+TARGET_NODE = getattr(config, 'TARGET_NODE', 's4')
 
 _POLA_OUTPUT = re.compile(r'OUTPUT:(\d+)')
 
@@ -39,9 +37,20 @@ def _ke_int(nilai):
         return None
 
 
+def _mac_tujuan(match):
+    """Baca MAC tujuan dari format asli Ryu ('dl_dst') atau cadangan ('eth_dst')."""
+    val = match.get('dl_dst') or match.get('eth_dst') or ''
+    return str(val).lower()
+
+
+def _tipe_paket(match):
+    """Baca EtherType dari format asli Ryu ('dl_type') atau cadangan ('eth_type')."""
+    val = match.get('dl_type') if match.get('dl_type') is not None else match.get('eth_type')
+    return _ke_int(val)
+
+
 def _cookie_sah():
     """Cookie milik sistem sendiri: hasil reroute dan isolasi (bukan serangan)."""
-    # getattr: kalau ISOLATION_COOKIE belum ada di config.py, tidak error.
     daftar = (getattr(config, 'RECOVERY_COOKIE', None),
               getattr(config, 'ISOLATION_COOKIE', None))
     return {c for c in daftar if c is not None}
@@ -59,12 +68,10 @@ def _mac_baseline(dpid):
 
 
 def _port_keluar(flow):
-    """Ambil nomor port keluar dari aksi flow; tidak ketemu -> None."""
-    # ASUMSI: aksi tampil sebagai teks 'OUTPUT:3' (cara praktis dari blueprint).
+    """Ambil nomor port keluar dari aksi flow; OUTPUT:CONTROLLER / tidak ketemu -> None."""
     cocok = _POLA_OUTPUT.search(json.dumps(flow, default=str))
     if cocok:
         return int(cocok.group(1))
-    # ASUMSI alternatif: aksi berupa dict {'type': 'OUTPUT', 'port': 3}.
     for aksi in flow.get('actions') or []:
         if isinstance(aksi, dict) and str(aksi.get('type', '')).upper() == 'OUTPUT':
             port = _ke_int(aksi.get('port'))
@@ -78,21 +85,21 @@ def _port_keluar(flow):
 # ---------------------------------------------------------------------------
 def flow_sah(dpid, flow):
     """True bila flow ini resmi. Yang dibandingkan HANYA priority dan match."""
-    match = flow.get('match') or {}                      # ASUMSI: 'match' = dict
+    match = flow.get('match') or {}
     prioritas = flow.get('priority')
 
     # (b) table-miss: rambu bawaan sistem (priority 0, match kosong)
     if prioritas == config.TABLE_MISS_PRIORITY and not match:
         return True
     # (c) LLDP: aturan topology discovery Ryu (--observe-links)
-    if _ke_int(match.get('eth_type')) == config.LLDP_ETH_TYPE:
+    if _tipe_paket(match) == config.LLDP_ETH_TYPE:
         return True
     # (d) buatan sistem sendiri (reroute / isolasi)
     if _ke_int(flow.get('cookie')) in _cookie_sah():
         return True
     # (a) ada di buku rambu resmi: priority baseline + MAC tujuan terdaftar
-    eth_dst = str(match.get('eth_dst', '')).lower()      # ASUMSI: kunci 'eth_dst'
-    if prioritas == config.BASELINE_PRIORITY and eth_dst in _mac_baseline(dpid):
+    dst_mac = _mac_tujuan(match)
+    if prioritas == config.BASELINE_PRIORITY and dst_mac in _mac_baseline(dpid):
         return True
     return False
 
@@ -107,10 +114,10 @@ def _cari_suspect(nama_switch, flows_palsu):
             continue
         host = edge_ports.get((nama_switch, port))
         if host is None:
-            continue                      # port itu bukan menghadap host
-        eth_dst = str((flow.get('match') or {}).get('eth_dst', '')).lower()
-        pemilik = mac_ke_host.get(eth_dst)
-        if host != pemilik:               # dibelokkan ke host yang salah
+            continue
+        dst_mac = _mac_tujuan(flow.get('match') or {})
+        pemilik = mac_ke_host.get(dst_mac)
+        if host != pemilik:
             return {'host': host, 'switch': nama_switch, 'port': port}
     return None
 
@@ -120,7 +127,7 @@ def cek_flow_rule(flows_per_switch):
 
     Satu incident per switch yang memiliki flow tidak sah.
     """
-    flows_int = {int(k): v for k, v in flows_per_switch.items()}  # kunci int/str
+    flows_int = {int(k): v for k, v in flows_per_switch.items()}
     hasil = []
     for dpid in sorted(flows_int):
         palsu = [f for f in flows_int[dpid] if not flow_sah(dpid, f)]
@@ -150,8 +157,6 @@ def cek_flow_rule(flows_per_switch):
 # FUNGSI MURNI 2 (BONUS Skenario B): kemacetan dari statistik port
 # ---------------------------------------------------------------------------
 def _tx_bytes(port_stats, no_port):
-    # ASUMSI: port_stats = list dict dari GET /stats/port/<dpid>,
-    # tiap dict punya 'port_no' dan 'tx_bytes' (counter kumulatif).
     for p in port_stats:
         if _ke_int(p.get('port_no')) == no_port:
             return int(p['tx_bytes'])
@@ -160,14 +165,11 @@ def _tx_bytes(port_stats, no_port):
 
 def cek_kemacetan(port_stats_sekarang, port_stats_sebelumnya, selisih_detik,
                   no_port, switch='s1'):
-    """Incident BANDWIDTH_CONGESTION bila utilisasi >= CONGESTION_THRESHOLD, else None.
-
-    Counter byte bertambah terus, jadi kecepatan dihitung dari SELISIH dua pembacaan.
-    """
+    """Incident BANDWIDTH_CONGESTION bila utilisasi >= CONGESTION_THRESHOLD, else None."""
     if selisih_detik <= 0:
         raise ValueError('selisih_detik harus > 0')
     selisih_byte = max(0, _tx_bytes(port_stats_sekarang, no_port)
-                       - _tx_bytes(port_stats_sebelumnya, no_port))  # reset -> 0
+                          - _tx_bytes(port_stats_sebelumnya, no_port))
     mbps = (selisih_byte * 8) / (selisih_detik * 1_000_000)
     utilisasi = mbps / config.PRIMARY_BW
     if utilisasi < config.CONGESTION_THRESHOLD:
@@ -188,16 +190,15 @@ def cek_kemacetan(port_stats_sekarang, port_stats_sebelumnya, selisih_detik,
 
 
 # ---------------------------------------------------------------------------
-# FUNGSI TIPIS: bicara dengan Ryu. BELUM DIUJI ke Ryu asli.
+# FUNGSI TIPIS: bicara dengan Ryu.
 # ---------------------------------------------------------------------------
 def ambil_flow(dpid):
-    """BELUM DIUJI. GET {RYU_URL}/stats/flow/<dpid> -> list flow."""
-    import requests                                   # impor di sini: tes murni tak butuh
+    """GET {RYU_URL}/stats/flow/<dpid> -> list flow."""
+    import requests
     url = '%s/stats/flow/%s' % (config.RYU_URL, dpid)
     try:
         respons = requests.get(url, timeout=3)
         respons.raise_for_status()
-        # ASUMSI: kunci hasil berupa string dpid, mis. {'2': [...]} (blueprint).
         return respons.json()[str(dpid)]
     except requests.RequestException as e:
         raise RuntimeError('Gagal menghubungi Ryu di %s (%s). Pastikan ryu-manager '
@@ -205,6 +206,6 @@ def ambil_flow(dpid):
 
 
 def cek_semua():
-    """BELUM DIUJI. Ambil flow semua switch lalu periksa."""
+    """Ambil flow semua switch lalu periksa."""
     flows = {dpid: ambil_flow(dpid) for dpid in config.DPID.values()}
     return cek_flow_rule(flows)

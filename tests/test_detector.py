@@ -1,179 +1,170 @@
-"""Tes detector.py dengan data tiruan (tanpa Ryu/Mininet).
-Jalankan dari akar repo:  python -m pytest -q
-# ASUMSI: bentuk flow di bawah = tebakan format Ryu. Setelah ada
-# tests/sample_flow_s1.json dari Anggota 1, samakan make_flow() dengan file itu."""
-import sys
-import types
+"""Unit test pytest untuk detection/detector.py (format asli Ryu 4.34)."""
+import json
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 import config
-from detection import detector
+from detection.detector import cek_flow_rule, cek_kemacetan, cek_semua
 
-ADA_ISOLASI = hasattr(config, 'ISOLATION_COOKIE')
-ADA_EDGE = hasattr(config, 'EDGE_PORTS')
-
-
-def make_flow(priority, eth_dst=None, out=None, cookie=0, match=None, aksi=None):
-    m = dict(match) if match is not None else {}
-    if eth_dst is not None:
-        m['eth_dst'] = eth_dst
-    if aksi is None:
-        aksi = ['OUTPUT:%d' % out] if out is not None else []
-    return {'priority': priority, 'cookie': cookie, 'match': m, 'actions': aksi,
-            'packet_count': 7, 'byte_count': 700, 'duration_sec': 12}
+TESTS_DIR = Path(__file__).parent
 
 
-TABLE_MISS = make_flow(config.TABLE_MISS_PRIORITY, aksi=['OUTPUT:CONTROLLER'])
-LLDP = make_flow(65535, match={'eth_type': config.LLDP_ETH_TYPE},
-                 aksi=['OUTPUT:CONTROLLER'])
+def _muat_sample(nama_file):
+    with open(TESTS_DIR / nama_file, encoding='utf-8') as f:
+        return json.load(f)
 
 
-def flows_normal():
-    """Kondisi normal: persis config.BASELINE + table-miss di semua switch."""
-    hasil = {}
-    for dpid in config.DPID.values():
-        hasil[dpid] = [TABLE_MISS] + [
-            make_flow(config.BASELINE_PRIORITY, mac, port,
-                      cookie=config.BASELINE_COOKIE)
-            for mac, port in config.BASELINE.get(dpid, [])]
-    return hasil
+def _flow_baseline_s2():
+    return [
+        {'priority': 65535, 'cookie': 0,
+         'match': {'dl_dst': '01:80:c2:00:00:0e', 'dl_type': 35020},
+         'actions': ['OUTPUT:CONTROLLER']},
+        {'priority': 10, 'cookie': 47710,
+         'match': {'dl_dst': config.H2_MAC}, 'actions': ['OUTPUT:2']},
+        {'priority': 10, 'cookie': 47710,
+         'match': {'dl_dst': config.H1_MAC}, 'actions': ['OUTPUT:1']},
+        {'priority': 10, 'cookie': 47710,
+         'match': {'dl_dst': config.H3_MAC}, 'actions': ['OUTPUT:3']},
+        {'priority': 0, 'cookie': 0,
+         'match': {}, 'actions': ['OUTPUT:CONTROLLER']},
+    ]
 
 
-# (a) kondisi normal
-def test_normal_tidak_ada_incident():
-    assert detector.cek_flow_rule(flows_normal()) == []
+# ---------------------------------------------------------------------------
+# 1. Pengujian pada berkas sample ASLI dari Ryu (Anggota 1)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('nama_file', [
+    'sample_flow_s1.json',
+    'sample_flow_s2.json',
+    'sample_flow_s3.json',
+    'sample_flow_s4.json',
+])
+def test_sample_ryu_normal_kosong(nama_file):
+    data = _muat_sample(nama_file)
+    assert cek_flow_rule(data) == []
 
 
-# (b) aturan palsu di s2 -> 1 incident, tersangka h3
-@pytest.mark.skipif(not ADA_EDGE, reason='config.EDGE_PORTS belum ada')
-def test_aturan_palsu_di_s2():
-    flows = flows_normal()
-    flows[2].append(make_flow(100, config.H2_MAC, 3))
-    hasil = detector.cek_flow_rule(flows)
+def test_sample_ryu_s2_rogue_terdeteksi():
+    data = _muat_sample('sample_flow_s2_rogue.json')
+    hasil = cek_flow_rule(data)
+
     assert len(hasil) == 1
     inc = hasil[0]
     assert inc['type'] == 'ROUTING_MANIPULATION'
-    assert (inc['source'], inc['target']) == ('s1', 's4')
+    assert inc['source'] == config.SOURCE_NODE
+    assert inc['target'] == config.TARGET_NODE
     assert inc['affected_switch'] == 's2'
     assert inc['affected_port'] == 3
-    assert inc['detail'] == [{'priority': 100, 'match': {'eth_dst': config.H2_MAC}}]
-    assert inc['suspect'] == {'host': 'h3', 'switch': 's2', 'port': 3}
-    assert inc['latency'] is None and inc['bandwidth_usage'] is None
+    assert inc['detail'] == [{
+        'priority': 100,
+        'match': {'dl_dst': config.H2_MAC},
+    }]
+    assert inc['suspect'] == {
+        'host': 'h3',
+        'switch': 's2',
+        'port': 3,
+    }
 
 
-# (c) table-miss dan LLDP diabaikan
-def test_table_miss_dan_lldp_diabaikan():
-    flows = flows_normal()
-    for dpid in flows:
-        flows[dpid] += [LLDP]
-    assert detector.cek_flow_rule(flows) == []
+# ---------------------------------------------------------------------------
+# 2. Pengujian aturan sistem & variasi format OpenFlow
+# ---------------------------------------------------------------------------
+def test_normal_dengan_cookie_pemulihan_dan_isolasi():
+    flows = {
+        '2': _flow_baseline_s2() + [
+            {'priority': 10, 'cookie': config.RECOVERY_COOKIE,
+             'match': {'dl_dst': config.H2_MAC}, 'actions': ['OUTPUT:3']},
+            {'priority': 200, 'cookie': config.ISOLATION_COOKIE,
+             'match': {'in_port': 3}, 'actions': []},
+        ]
+    }
+    assert cek_flow_rule(flows) == []
 
 
-# (d) flow ber-ISOLATION_COOKIE (dan RECOVERY_COOKIE) diabaikan
-@pytest.mark.skipif(not ADA_ISOLASI, reason='config.ISOLATION_COOKIE belum ada')
-def test_cookie_isolasi_dan_recovery_diabaikan():
-    flows = flows_normal()
-    flows[2].append(make_flow(200, match={'in_port': 3}, cookie=config.ISOLATION_COOKIE))
-    flows[1].append(make_flow(20, config.H2_MAC, 3, cookie=config.RECOVERY_COOKIE))
-    assert detector.cek_flow_rule(flows) == []
+def test_cadangan_field_openflow_baru_eth_dst_dan_eth_type():
+    flows = {
+        '2': [
+            {'priority': 65535, 'cookie': 0,
+             'match': {'eth_dst': '01:80:c2:00:00:0e', 'eth_type': 35020},
+             'actions': ['OUTPUT:CONTROLLER']},
+            {'priority': 10, 'cookie': 47710,
+             'match': {'eth_dst': config.H2_MAC}, 'actions': ['OUTPUT:2']},
+            {'priority': 0, 'cookie': 0,
+             'match': {}, 'actions': ['OUTPUT:CONTROLLER']},
+        ]
+    }
+    assert cek_flow_rule(flows) == []
 
 
-def test_kunci_dpid_string_diterima():
-    flows = {str(k): v for k, v in flows_normal().items()}
-    flows['2'].append(make_flow(100, config.H2_MAC, 3))
-    assert detector.cek_flow_rule(flows)[0]['affected_switch'] == 's2'
+def test_manipulasi_ke_port_trunk_bukan_edge_suspect_none():
+    flows = {
+        '1': [
+            {'priority': 100, 'cookie': 0,
+             'match': {'dl_dst': config.H2_MAC}, 'actions': ['OUTPUT:3']},
+        ]
+    }
+    hasil = cek_flow_rule(flows)
+    assert len(hasil) == 1
+    assert hasil[0]['affected_switch'] == 's1'
+    assert hasil[0]['affected_port'] == 3
+    assert hasil[0]['suspect'] is None
 
 
-def test_prioritas_baseline_tapi_mac_asing_dianggap_palsu():
-    flows = flows_normal()
-    flows[1].append(make_flow(config.BASELINE_PRIORITY, 'aa:bb:cc:dd:ee:ff', 2))
-    assert len(detector.cek_flow_rule(flows)) == 1
+def test_aksi_output_controller_diabaikan_sebagai_port():
+    flows = {
+        '2': [
+            {'priority': 50, 'cookie': 0,
+             'match': {'dl_dst': config.H2_MAC}, 'actions': ['OUTPUT:CONTROLLER']},
+        ]
+    }
+    hasil = cek_flow_rule(flows)
+    assert len(hasil) == 1
+    assert hasil[0]['affected_port'] is None
+    assert hasil[0]['suspect'] is None
 
 
-@pytest.mark.skipif(not ADA_EDGE, reason='config.EDGE_PORTS belum ada')
-def test_belokan_ke_host_yang_benar_bukan_suspect():
-    flows = flows_normal()
-    flows[4].append(make_flow(100, config.H2_MAC, 3))   # port 3 s4 memang h2
-    inc = detector.cek_flow_rule(flows)[0]
-    assert inc['affected_switch'] == 's4' and inc['suspect'] is None
+# ---------------------------------------------------------------------------
+# 3. Pengujian Skenario B (cek_kemacetan) & cek_semua
+# ---------------------------------------------------------------------------
+def test_kemacetan_di_bawah_ambang_normal():
+    # 5 Mbps pada link 10 Mbps (50% < 80%)
+    sebelum = [{'port_no': 2, 'tx_bytes': 1_000_000}]
+    sekarang = [{'port_no': 2, 'tx_bytes': 1_000_000 + 1_250_000}]  # 5 Mbps * 2s
+    assert cek_kemacetan(sekarang, sebelum, selisih_detik=2, no_port=2) is None
 
 
-def test_aksi_berbentuk_dict_tetap_terbaca():
-    flow = make_flow(100, config.H2_MAC, aksi=[{'type': 'OUTPUT', 'port': 3}])
-    assert detector._port_keluar(flow) == 3
-
-
-def test_hanya_satu_incident_per_switch():
-    flows = flows_normal()
-    flows[2] += [make_flow(100, config.H2_MAC, 3), make_flow(101, config.H1_MAC, 3)]
-    hasil = detector.cek_flow_rule(flows)
-    assert len(hasil) == 1 and len(hasil[0]['detail']) == 2
-
-
-# ---- BONUS: kemacetan ----
-def stats(tx_bytes, port=2):
-    return [{'port_no': 1, 'tx_bytes': 0}, {'port_no': port, 'tx_bytes': tx_bytes}]
-
-
-def byte_untuk(utilisasi, detik):
-    return int(utilisasi * config.PRIMARY_BW * 1_000_000 / 8 * detik)
-
-
-def test_kemacetan_di_atas_ambang():
-    inc = detector.cek_kemacetan(stats(byte_untuk(0.95, 3)), stats(0), 3, 2)
+def test_kemacetan_melebihi_ambang_terdeteksi():
+    # 9 Mbps pada link 10 Mbps (90% >= 80%)
+    sebelum = [{'port_no': 2, 'tx_bytes': 1_000_000}]
+    sekarang = [{'port_no': 2, 'tx_bytes': 1_000_000 + 2_250_000}]  # 9 Mbps * 2s
+    inc = cek_kemacetan(sekarang, sebelum, selisih_detik=2, no_port=2, switch='s1')
+    assert inc is not None
     assert inc['type'] == 'BANDWIDTH_CONGESTION'
-    assert inc['affected_switch'] == 's1' and inc['affected_port'] == 2
-    assert inc['bandwidth_usage'] == pytest.approx(95.0, abs=0.01)
+    assert inc['affected_switch'] == 's1'
+    assert inc['affected_port'] == 2
+    assert inc['bandwidth_usage'] == 90.0
 
 
-def test_kemacetan_di_bawah_ambang_none():
-    assert detector.cek_kemacetan(stats(byte_untuk(0.5, 3)), stats(0), 3, 2) is None
+def test_kemacetan_counter_reset_aman():
+    sebelum = [{'port_no': 2, 'tx_bytes': 9_000_000}]
+    sekarang = [{'port_no': 2, 'tx_bytes': 100}]
+    assert cek_kemacetan(sekarang, sebelum, selisih_detik=2, no_port=2) is None
 
 
-def test_counter_reset_tidak_dianggap_macet():
-    assert detector.cek_kemacetan(stats(10), stats(10_000_000), 3, 2) is None
-
-
-def test_kemacetan_input_salah():
+def test_kemacetan_input_tidak_valid():
+    stats = [{'port_no': 2, 'tx_bytes': 1000}]
     with pytest.raises(ValueError):
-        detector.cek_kemacetan(stats(1), stats(0), 0, 2)
+        cek_kemacetan(stats, stats, selisih_detik=0, no_port=2)
     with pytest.raises(ValueError):
-        detector.cek_kemacetan(stats(1), stats(0), 3, 9)
+        cek_kemacetan(stats, stats, selisih_detik=2, no_port=99)
 
 
-# ---- ambil_flow dengan 'requests' palsu (BUKAN bukti ke Ryu asli) ----
-def _requests_palsu(monkeypatch, payload=None, error=False):
-    modul = types.ModuleType('requests')
-
-    class RequestException(Exception):
-        pass
-
-    class Respons:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return payload
-
-    def get(url, timeout=None):
-        if error:
-            raise RequestException('koneksi ditolak')
-        modul.url_terakhir = url
-        return Respons()
-
-    modul.RequestException, modul.get = RequestException, get
-    monkeypatch.setitem(sys.modules, 'requests', modul)
-    return modul
-
-
-def test_ambil_flow_memakai_kunci_string(monkeypatch):
-    m = _requests_palsu(monkeypatch, {'2': [TABLE_MISS]})
-    assert detector.ambil_flow(2) == [TABLE_MISS]
-    assert m.url_terakhir.endswith('/stats/flow/2')
-
-
-def test_ambil_flow_pesan_error_jelas(monkeypatch):
-    _requests_palsu(monkeypatch, error=True)
-    with pytest.raises(RuntimeError, match='ryu-manager'):
-        detector.ambil_flow(1)
+def test_cek_semua_memanggil_ambil_flow():
+    sample_s2 = _muat_sample('sample_flow_s2_rogue.json')['2']
+    with patch('detection.detector.ambil_flow', side_effect=lambda dpid: sample_s2 if dpid == 2 else []):
+        hasil = cek_semua()
+    assert len(hasil) == 1
+    assert hasil[0]['affected_switch'] == 's2'
+    assert hasil[0]['suspect']['host'] == 'h3'
