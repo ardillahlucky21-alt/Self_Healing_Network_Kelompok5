@@ -1,0 +1,98 @@
+{
+    "4": [
+        {
+            "priority": 65535,
+            "cookie": 0,
+            "idle_timeout": 0,
+            "hard_timeout": 0,
+            "byte_count": 56160,
+            "duration_sec": 422,
+            "duration_nsec": 331000000,
+            "packet_count": 936,
+            "length": 96,
+            "flags": 0,
+            "actions": [
+                "OUTPUT:CONTROLLER"
+            ],
+            "match": {
+                "dl_dst": "01:80:c2:00:00:0e",
+                "dl_type": 35020
+            },
+            "table_id": 0
+        },
+        {
+            "priority": 10,
+            "cookie": 47710,
+            "idle_timeout": 0,
+            "hard_timeout": 0,
+            "byte_count": 6362210,
+            "duration_sec": 422,
+            "duration_nsec": 331000000,
+            "packet_count": 127,
+            "length": 88,
+            "flags": 0,
+            "actions": [
+                "OUTPUT:3"
+            ],
+            "match": {
+                "dl_dst": "00:00:00:00:00:02"
+            },
+            "table_id": 0
+        },
+        {
+            "priority": 10,
+            "cookie": 47710,
+            "idle_timeout": 0,
+            "hard_timeout": 0,
+            "byte_count": 8578,
+            "duration_sec": 422,
+            "duration_nsec": 331000000,
+            "packet_count": 124,
+            "length": 88,
+            "flags": 0,
+            "actions": [
+                "OUTPUT:1"
+            ],
+            "match": {
+                "dl_dst": "00:00:00:00:00:01"
+            },
+            "table_id": 0
+        },
+        {
+            "priority": 10,
+            "cookie": 47710,
+            "idle_timeout": 0,
+            "hard_timeout": 0,
+            "byte_count": 196,
+            "duration_sec": 422,
+            "duration_nsec": 331000000,
+            "packet_count": 2,
+            "length": 88,
+            "flags": 0,
+            "actions": [
+                "OUTPUT:1"
+            ],
+            "match": {
+                "dl_dst": "00:00:00:00:00:03"
+            },
+            "table_id": 0
+        },
+        {
+            "priority": 0,
+            "cookie": 0,
+            "idle_timeout": 0,
+            "hard_timeout": 0,
+            "byte_count": 7254,
+            "duration_sec": 422,
+            "duration_nsec": 331000000,
+            "packet_count": 66,
+            "length": 80,
+            "flags": 0,
+            "actions": [
+                "OUTPUT:CONTROLLER"
+            ],
+            "match": {},
+            "table_id": 0
+        }
+    ]
+}
