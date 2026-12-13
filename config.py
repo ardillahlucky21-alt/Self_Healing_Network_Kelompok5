@@ -31,3 +31,7 @@ BACKUP_BW = 50     # Mbps
 CONGESTION_THRESHOLD = 0.8
 POLL_INTERVAL = 3            # detik
 ENABLE_ISOLATION = True      # False = lewati isolasi, hanya restore
+
+AUDIT_LOG_FILE = 'audit.log'
+SOURCE_NODE = 's1'
+TARGET_NODE = 's4'
