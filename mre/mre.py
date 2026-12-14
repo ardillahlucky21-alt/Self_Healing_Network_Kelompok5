@@ -77,8 +77,9 @@ def analisis_dan_putuskan(incident, jalur_cadangan_layak=False):
     return decision
 
 
-def catat_audit(decision, path='audit.log'):
+def catat_audit(decision, path=None):
     """Tambah satu baris ke audit.log: timestamp | incident | action | support_action | reason."""
+    path = path or config.AUDIT_LOG_FILE  # nama file dari config.py
     waktu = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     baris = ' | '.join([
         waktu,
