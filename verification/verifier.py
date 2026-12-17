@@ -68,3 +68,45 @@ def ukur_throughput(net, durasi=5):
     keluaran = net.get('h1').cmd(f'iperf3 -c {H2_IP} -t {durasi} -J')
     mbps = parse_iperf(keluaran)
     return {'ok': mbps is not None, 'mbps': mbps}
+
+
+# ---- Pembungkus untuk main.py --skenario-b ----
+import time
+
+# USULAN: pindahkan ke config.py. Harus sama dengan IPERF_SERVER_LOG di main.py.
+BERKAS_LOG_SERVER = '/tmp/iperf_server.txt'
+# ASUMSI: berkas keluaran klien; sesuaikan bila main.py mengambilnya dari path lain.
+BERKAS_KLIEN = '/tmp/iperf_client.txt'
+
+_POLA_INTERVAL = re.compile(
+    r'^\[\s*\d+\]\s+(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\s+sec\s+.*?'
+    r'(\d+(?:\.\d+)?)\s+([KMG]?)bits/sec(.*)$')
+_FAKTOR_MBPS = {'': 1e-6, 'K': 1e-3, 'M': 1.0, 'G': 1000.0}
+
+
+def mulai_beban(net, detik=40, jeda_server=1.0):
+    """Nyalakan server iperf3 di h2 (log ke BERKAS_LOG_SERVER), tunggu sebentar,
+    lalu kirim beban dari h1 ke h2 di latar belakang selama `detik` detik."""
+    # BELUM DIUJI di Mininet. pkill: buang server iperf3 sisa jalan sebelumnya.
+    net.get('h2').cmd(
+        f'pkill -x iperf3; rm -f {BERKAS_LOG_SERVER}; '
+        f'iperf3 -s -D -i 1 --forceflush --logfile {BERKAS_LOG_SERVER}')
+    time.sleep(jeda_server)
+    net.get('h1').cmd(
+        f'iperf3 -c {H2_IP} -t {detik} -i 1 > {BERKAS_KLIEN} 2>&1 &')
+
+
+def baca_bitrate(teks):
+    """MURNI: ubah log iperf3 (sisi server) menjadi daftar (waktu, Mbps),
+    satu pasang per interval. `waktu` = awal interval dalam detik.
+    Baris ringkasan (sender/receiver) dilewati. Tidak terbaca -> []."""
+    hasil = []
+    for baris in teks.splitlines():
+        cocok = _POLA_INTERVAL.match(baris.strip())
+        if not cocok:
+            continue
+        awal, _akhir, angka, satuan, sisa = cocok.groups()
+        if 'sender' in sisa or 'receiver' in sisa:
+            continue
+        hasil.append((float(awal), round(float(angka) * _FAKTOR_MBPS[satuan], 2)))
+    return hasil

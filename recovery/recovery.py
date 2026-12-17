@@ -108,3 +108,32 @@ def alihkan_ke_cadangan():
 
 
 
+def turunkan_aturan(jalur):
+    """Turunkan aturan flow untuk jalur utama atau jalur cadangan."""
+
+    port_keluar = {
+        ('s1', 's2'): 2,
+        ('s2', 's1'): 1,
+        ('s1', 's3'): 3,
+        ('s3', 's1'): 1,
+        ('s2', 's4'): 2,
+        ('s4', 's2'): 1,
+        ('s3', 's4'): 2,
+        ('s4', 's3'): 2,
+    }
+
+    aturan = []
+
+    # Aturan dari h1 menuju h2
+    for asal, tujuan in zip(jalur, jalur[1:]):
+        port = port_keluar[(asal, tujuan)]
+        aturan.append((DPID[asal], H2_MAC, port))
+
+    # Aturan dari h2 menuju h1
+    jalur_balik = list(reversed(jalur))
+
+    for asal, tujuan in zip(jalur_balik, jalur_balik[1:]):
+        port = port_keluar[(asal, tujuan)]
+        aturan.append((DPID[asal], H1_MAC, port))
+
+    return aturan
