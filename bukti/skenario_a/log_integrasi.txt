@@ -1,0 +1,46 @@
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+*** Error: Warning: sch_htb: quantum of class 50001 is big. Consider r2q change.
+20:03:43.074 [VERIFY] Kondisi awal, ping h1 ke h2: loss 0.0%, latency 0.356 ms
+20:28:08.864 [DETECT] s2: [{'priority': 100, 'match': {'dl_dst': '00:00:00:00:00:02'}}]
+20:28:08.864 [ANALYZE] Insiden: ROUTING_MANIPULATION di s2, tersangka h3 (s2 port 3)
+20:28:08.864 [DECIDE] Aksi: RESTORE_FLOW_RULES + ISOLATE_PORT s2:3. Alasan: Ada 1 flow rule di s2 yang tidak ada di baseline. Aturan palsu mengarah ke h3 (s2 port 3), port itu dikarantina.
+20:28:08.866 [ACT] Menjalankan RESTORE_FLOW_RULES di s2
+20:28:08.881 [ACT] Aksi selesai dalam 0.02 detik
+20:28:10.920 [VERIFY] Ping h1 ke h2: loss 0.0%, latency 0.206 ms. Waktu pemulihan: aksi selesai 0.02 detik, verifikasi selesai 2.06 detik
+20:28:13.964 [VERIFY] Ping h3 ke h1: loss 100.0% (harus 100%), terisolasi
+20:28:35.090 [DETECT] s2: [{'priority': 100, 'match': {'dl_dst': '00:00:00:00:00:02'}}]
+20:28:35.090 [ANALYZE] Insiden: ROUTING_MANIPULATION di s2, tersangka h3 (s2 port 3)
+20:28:35.090 [DECIDE] Aksi: RESTORE_FLOW_RULES + ISOLATE_PORT s2:3. Alasan: Ada 1 flow rule di s2 yang tidak ada di baseline. Aturan palsu mengarah ke h3 (s2 port 3), port itu dikarantina.
+20:28:35.090 [ACT] Menjalankan RESTORE_FLOW_RULES di s2
+20:28:35.105 [ACT] Aksi selesai dalam 0.02 detik
+20:28:37.152 [VERIFY] Ping h1 ke h2: loss 0.0%, latency 0.16 ms. Waktu pemulihan: aksi selesai 0.02 detik, verifikasi selesai 2.06 detik
+20:28:40.204 [VERIFY] Ping h3 ke h1: loss 100.0% (harus 100%), terisolasi
+20:35:42.953 [DETECT] s2: [{'priority': 10, 'match': {'dl_dst': '00:00:00:00:00:02'}}]
+20:35:42.953 [ANALYZE] Insiden: ROUTING_MANIPULATION di s2, tersangka h3 (s2 port 3)
+20:35:42.953 [DECIDE] Aksi: RESTORE_FLOW_RULES + ISOLATE_PORT s2:3. Alasan: Ada 1 flow rule di s2 yang tidak ada di baseline. Aturan palsu mengarah ke h3 (s2 port 3), port itu dikarantina.
+20:35:42.953 [ACT] Menjalankan RESTORE_FLOW_RULES di s2
+20:35:42.970 [ACT] Aksi selesai dalam 0.02 detik
+20:35:45.024 [VERIFY] Ping h1 ke h2: loss 0.0%, latency 0.198 ms. Waktu pemulihan: aksi selesai 0.02 detik, verifikasi selesai 2.07 detik
+20:35:48.075 [VERIFY] Ping h3 ke h1: loss 100.0% (harus 100%), terisolasi
