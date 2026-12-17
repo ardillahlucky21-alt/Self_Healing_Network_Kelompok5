@@ -7,7 +7,8 @@ rambu bawaan sistem, dan bukan buatan petugas pemulihan = dicurigai.
 
 Struktur file:
 - fungsi MURNI  : cek_flow_rule(), cek_kemacetan()  -> bisa dites tanpa Ryu
-- fungsi TIPIS  : ambil_flow(), cek_semua()         -> memanggil REST API Ryu
+- fungsi TIPIS  : ambil_flow(), ambil_port_stats(), cek_kemacetan_live(),
+                  cek_semua()                        -> memanggil REST API Ryu
 Semua angka diambil dari config.py (jangan menulis ulang di sini).
 """
 import json
@@ -20,6 +21,13 @@ SOURCE_NODE = getattr(config, 'SOURCE_NODE', 's1')
 TARGET_NODE = getattr(config, 'TARGET_NODE', 's4')
 
 _POLA_OUTPUT = re.compile(r'OUTPUT:(\d+)')
+
+# Port s1 pada peta port (bisa dipindah ke config.py)
+PORT_UTAMA = getattr(config, 'PRIMARY_PORT', 2)      # s1 -> s2
+PORT_CADANGAN = getattr(config, 'BACKUP_PORT', 3)    # s1 -> s3
+
+# Pembacaan port s1 pada siklus sebelumnya: (stats, waktu) atau None
+_pembacaan_sebelumnya = None
 
 
 # ---------------------------------------------------------------------------
@@ -80,28 +88,65 @@ def _port_keluar(flow):
     return None
 
 
+def _semua_port_keluar(flow):
+    """Semua nomor port OUTPUT pada flow (aturan bisa menyalin paket ke >1 port)."""
+    return [int(p) for p in _POLA_OUTPUT.findall(' '.join(_aksi(flow)))]
+
+
+def _aksi(flow):
+    """Seragamkan aksi menjadi list string, mis. ['OUTPUT:2']; drop = []."""
+    hasil = []
+    for aksi in flow.get('actions') or []:
+        if isinstance(aksi, dict):
+            aksi = '%s:%s' % (str(aksi.get('type', '')).upper(), aksi.get('port'))
+        hasil.append(str(aksi))
+    return hasil
+
+
 # ---------------------------------------------------------------------------
 # FUNGSI MURNI 1: bandingkan flow table dengan baseline
 # ---------------------------------------------------------------------------
-def flow_sah(dpid, flow):
-    """True bila flow ini resmi. Yang dibandingkan HANYA priority dan match."""
+def _aturan_sistem(flow):
+    """Table-miss, LLDP, atau buatan sistem sendiri (reroute / isolasi)."""
     match = flow.get('match') or {}
-    prioritas = flow.get('priority')
-
-    # (b) table-miss: rambu bawaan sistem (priority 0, match kosong)
-    if prioritas == config.TABLE_MISS_PRIORITY and not match:
+    if flow.get('priority') == config.TABLE_MISS_PRIORITY and not match:
         return True
-    # (c) LLDP: aturan topology discovery Ryu (--observe-links)
     if _tipe_paket(match) == config.LLDP_ETH_TYPE:
         return True
-    # (d) buatan sistem sendiri (reroute / isolasi)
-    if _ke_int(flow.get('cookie')) in _cookie_sah():
+    return _ke_int(flow.get('cookie')) in _cookie_sah()
+
+
+def _mac_aturan_baseline(dpid, flow):
+    """MAC tujuan bila priority + match flow sama dengan satu aturan baseline, else None."""
+    match = flow.get('match') or {}
+    mac = _mac_tujuan(match)
+    if (flow.get('priority') == config.BASELINE_PRIORITY
+            and set(match) <= {'dl_dst', 'eth_dst'}
+            and mac in _mac_baseline(dpid)):
+        return mac
+    return None
+
+
+def flow_sah(dpid, flow):
+    """True bila flow resmi: aturan sistem, atau aturan baseline dengan aksi yang benar.
+
+    Yang dibandingkan priority, match, dan aksi. Counter diabaikan.
+    """
+    if _aturan_sistem(flow):
         return True
-    # (a) ada di buku rambu resmi: priority baseline + MAC tujuan terdaftar
-    dst_mac = _mac_tujuan(match)
-    if prioritas == config.BASELINE_PRIORITY and dst_mac in _mac_baseline(dpid):
-        return True
-    return False
+    mac = _mac_aturan_baseline(dpid, flow)
+    if mac is None:
+        return False
+    port_resmi = {m.lower(): port for m, port in config.BASELINE[dpid]}[mac]
+    return _aksi(flow) == ['OUTPUT:%d' % port_resmi]
+
+
+def _aturan_hilang(dpid, flows):
+    """Aturan di config.BASELINE yang tidak ada di switch (format item 'detail')."""
+    ada = {_mac_aturan_baseline(dpid, f) for f in flows if not _aturan_sistem(f)}
+    return [{'priority': config.BASELINE_PRIORITY, 'match': {'dl_dst': mac.lower()}}
+            for mac, _port in config.BASELINE.get(dpid, [])
+            if mac.lower() not in ada]
 
 
 def _cari_suspect(nama_switch, flows_palsu):
@@ -109,33 +154,35 @@ def _cari_suspect(nama_switch, flows_palsu):
     edge_ports = getattr(config, 'EDGE_PORTS', {})
     mac_ke_host = _mac_ke_host()
     for flow in flows_palsu:
-        port = _port_keluar(flow)
-        if port is None:
-            continue
-        host = edge_ports.get((nama_switch, port))
-        if host is None:
-            continue
-        dst_mac = _mac_tujuan(flow.get('match') or {})
-        pemilik = mac_ke_host.get(dst_mac)
-        if host != pemilik:
-            return {'host': host, 'switch': nama_switch, 'port': port}
+        pemilik = mac_ke_host.get(_mac_tujuan(flow.get('match') or {}))
+        for port in _semua_port_keluar(flow):
+            host = edge_ports.get((nama_switch, port))
+            if host is not None and host != pemilik:
+                return {'host': host, 'switch': nama_switch, 'port': port}
     return None
 
 
 def cek_flow_rule(flows_per_switch):
     """Input {dpid: [flow, ...]}; output list incident (kosong = normal).
 
-    Satu incident per switch yang memiliki flow tidak sah.
+    Satu incident per switch yang memiliki flow tidak sah (asing atau diubah
+    aksinya) atau kehilangan aturan baseline. Hanya switch yang ada di input
+    yang diperiksa.
     """
     flows_int = {int(k): v for k, v in flows_per_switch.items()}
     hasil = []
     for dpid in sorted(flows_int):
         palsu = [f for f in flows_int[dpid] if not flow_sah(dpid, f)]
-        if not palsu:
+        hilang = _aturan_hilang(dpid, flows_int[dpid])
+        if not palsu and not hilang:
             continue
         nama = 's%d' % dpid
-        port_palsu = next((p for p in (_port_keluar(f) for f in palsu)
-                           if p is not None), None)
+        suspect = _cari_suspect(nama, palsu)
+        if suspect:
+            port_palsu = suspect['port']
+        else:
+            port_palsu = next((p for p in (_port_keluar(f) for f in palsu)
+                               if p is not None), None)
         hasil.append({
             'type': 'ROUTING_MANIPULATION',
             'source': SOURCE_NODE,
@@ -146,8 +193,8 @@ def cek_flow_rule(flows_per_switch):
             'packet_loss': None,
             'bandwidth_usage': None,
             'detail': [{'priority': f.get('priority'),
-                        'match': f.get('match') or {}} for f in palsu],
-            'suspect': _cari_suspect(nama, palsu),
+                        'match': f.get('match') or {}} for f in palsu] + hilang,
+            'suspect': suspect,
             'timestamp': _sekarang(),
         })
     return hasil
@@ -205,7 +252,61 @@ def ambil_flow(dpid):
                            'sudah jalan dan ofctl_rest aktif.' % (url, e))
 
 
+def ambil_port_stats(dpid):
+    """GET {RYU_URL}/stats/port/<dpid> -> list statistik port."""
+    import requests
+    url = '%s/stats/port/%s' % (config.RYU_URL, dpid)
+    try:
+        respons = requests.get(url, timeout=3)
+        respons.raise_for_status()
+        return respons.json()[str(dpid)]
+    except requests.RequestException as e:
+        raise RuntimeError('Gagal mengambil statistik port di %s (%s).' % (url, e))
+
+
+def reset_pembacaan():
+    """Lupakan pembacaan port sebelumnya (dipakai tes atau saat jaringan diulang)."""
+    global _pembacaan_sebelumnya
+    _pembacaan_sebelumnya = None
+
+
+def _persen_cadangan(sekarang, sebelumnya, selisih_detik):
+    """Utilisasi (persen) port cadangan s1; None bila counter reset."""
+    selisih = _tx_bytes(sekarang, PORT_CADANGAN) - _tx_bytes(sebelumnya, PORT_CADANGAN)
+    if selisih < 0:
+        return None
+    mbps = selisih * 8 / (selisih_detik * 1_000_000)
+    return round(mbps / config.BACKUP_BW * 100, 2)
+
+
+def cek_kemacetan_live():
+    """Bandingkan statistik port s1 dengan siklus sebelumnya.
+
+    Pembacaan pertama hanya disimpan. Hasil: incident (dengan 'backup_usage') atau None.
+    """
+    global _pembacaan_sebelumnya
+    stats = ambil_port_stats(config.DPID[SOURCE_NODE])
+    waktu = time.monotonic()
+    lama, _pembacaan_sebelumnya = _pembacaan_sebelumnya, (stats, waktu)
+    if lama is None or waktu <= lama[1]:
+        return None
+    selisih = waktu - lama[1]
+    incident = cek_kemacetan(stats, lama[0], selisih, PORT_UTAMA, switch=SOURCE_NODE)
+    if incident:
+        incident['backup_usage'] = _persen_cadangan(stats, lama[0], selisih)
+    return incident
+
+
 def cek_semua():
-    """Ambil flow semua switch lalu periksa."""
+    """Incident routing (semua switch) + incident kemacetan (s1 port utama)."""
     flows = {dpid: ambil_flow(dpid) for dpid in config.DPID.values()}
-    return cek_flow_rule(flows)
+    hasil = cek_flow_rule(flows)
+    try:
+        kemacetan = cek_kemacetan_live()
+    except (RuntimeError, ValueError, KeyError) as e:
+        # statistik port gagal tidak boleh menghilangkan temuan routing
+        print('[PERINGATAN] Cek kemacetan dilewati: %s' % e, flush=True)
+        kemacetan = None
+    if kemacetan:
+        hasil.append(kemacetan)
+    return hasil
