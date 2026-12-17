@@ -31,3 +31,21 @@ def test_parse_ping_loss_100():
 
 def test_parse_ping_teks_tak_dikenal_dianggap_loss_100():
     assert parse_ping("connect: Network is unreachable")['loss'] == 100.0
+
+
+
+
+
+
+
+from verification.verifier import parse_iperf
+
+
+def test_parse_iperf_normal():
+    teks = '{"end": {"sum_received": {"bits_per_second": 9400000.0}}}'
+    assert parse_iperf(teks) == 9.4
+
+
+def test_parse_iperf_rusak_dikembalikan_none():
+    assert parse_iperf("iperf3: error - unable to connect") is None
+    assert parse_iperf('{"error": "x"}') is None

@@ -89,3 +89,21 @@ def test_kirim_dry_run(monkeypatch, capsys):
 
 def test_hitung_jalur_hindari_edge_macet():
     assert hitung_jalur(('s1', 's2')) == ['s1', 's3', 's4']
+
+
+
+
+from config import RECOVERY_COOKIE, H1_MAC
+from recovery.recovery import alihkan_ke_cadangan
+
+
+def test_alihkan_ke_cadangan(terkirim):
+    assert alihkan_ke_cadangan() == 4
+    assert all(p == '/stats/flowentry/add' for p, _ in terkirim)
+    assert all(b['priority'] == 20 and b['cookie'] == RECOVERY_COOKIE
+               for _, b in terkirim)
+    isi = {(b['dpid'], b['match']['eth_dst'], b['actions'][0]['port'])
+           for _, b in terkirim}
+    assert isi == {(1, H2_MAC, 3), (3, H2_MAC, 2),
+                   (3, H1_MAC, 1), (4, H1_MAC, 2)}
+

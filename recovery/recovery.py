@@ -75,3 +75,36 @@ def hitung_jalur(edge_macet=None):
         a, b = edge_macet
         g[a][b]['weight'] =BOBOT_MACET
     return nx.shortest_path(g, 's1', 's4', weight='weight')
+
+
+# ---- BONUS Skenario B: reroute ke jalur cadangan (s1-s3-s4) ----
+from config import RECOVERY_COOKIE
+
+# USULAN: pindahkan ke config.py (prioritas 20 mengalahkan baseline 10).
+REROUTE_PRIORITY = 20
+
+# (dpid, MAC tujuan, port keluar) sesuai blueprint bagian 8 langkah 4
+ATURAN_CADANGAN = [
+    (1, H2_MAC, 3),  # s1: tujuan h2 keluar port 3 (menuju s3)
+    (3, H2_MAC, 2),  # s3: tujuan h2 keluar port 2 (menuju s4)
+    (3, H1_MAC, 1),  # s3: tujuan h1 keluar port 1 (menuju s1)
+    (4, H1_MAC, 2),  # s4: tujuan h1 keluar port 2 (menuju s3)
+]
+
+
+def alihkan_ke_cadangan():
+    """Pasang aturan reroute berprioritas 20 dengan RECOVERY_COOKIE.
+    Mengembalikan jumlah aturan yang dikirim."""
+    # BELUM DIUJI ke Ryu asli (format body sama dengan pasang_baseline).
+    for dpid, mac, port in ATURAN_CADANGAN:
+        body = bangun_body_add(
+            dpid, REROUTE_PRIORITY, RECOVERY_COOKIE,
+            {'eth_dst': mac},
+            [{'type': 'OUTPUT', 'port': port}],
+        )
+        rest_client.kirim('/stats/flowentry/add', body)
+    return len(ATURAN_CADANGAN)
+
+
+
+
