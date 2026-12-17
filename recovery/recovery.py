@@ -1,5 +1,6 @@
 """Pemulihan flow rule + (bonus) hitung jalur Dijkstra. Milik Anggota 4."""
 import networkx as nx
+import logging
 
 from config import (BASELINE, BASELINE_COOKIE, BASELINE_PRIORITY, DPID, H1_MAC, H2_MAC, H3_MAC)
 from isolation.isolation import isolasi_port
@@ -9,6 +10,7 @@ MAC_HOST = {'h1': H1_MAC, 'h2': H2_MAC, 'h3': H3_MAC}
 EDGES = [('s1', 's2'),('s2', 's4'), ('s1', 's3'), ('s3', 's4')]
 BOBOT_NORMAL = 1
 BOBOT_MACET = 1000
+logger = logging.getLogger(__name__)
 
 
 def bangun_body_add(dpid, priority, cookie, match, actions):
@@ -93,18 +95,27 @@ ATURAN_CADANGAN = [
 
 
 def alihkan_ke_cadangan():
-    """Pasang aturan reroute berprioritas 20 dengan RECOVERY_COOKIE.
-    Mengembalikan jumlah aturan yang dikirim."""
-    # BELUM DIUJI ke Ryu asli (format body sama dengan pasang_baseline).
-    for dpid, mac, port in ATURAN_CADANGAN:
+    """Hitung jalur alternatif dengan Dijkstra dan pasang aturan reroute."""
+
+    # Hitung jalur dengan menganggap koneksi s1-s2 sedang macet
+    jalur = hitung_jalur(('s1', 's2'))
+
+    # Catat jalur yang dipilih
+    logger.info("[RECOVERY] Jalur cadangan terpilih: %s", " -> ".join(jalur))
+
+    # Buat aturan berdasarkan jalur hasil Dijkstra
+    aturan = turunkan_aturan(jalur)
+
+    # Kirim aturan reroute ke Ryu
+    for dpid, mac, port in aturan:
         body = bangun_body_add(
             dpid, REROUTE_PRIORITY, RECOVERY_COOKIE,
             {'eth_dst': mac},
             [{'type': 'OUTPUT', 'port': port}],
         )
         rest_client.kirim('/stats/flowentry/add', body)
-    return len(ATURAN_CADANGAN)
 
+    return len(aturan)
 
 
 
