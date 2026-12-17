@@ -1,0 +1,72 @@
+{
+    "1": [
+        {
+            "rx_packets": 0,
+            "tx_packets": 0,
+            "rx_bytes": 0,
+            "tx_bytes": 0,
+            "rx_dropped": 0,
+            "tx_dropped": 0,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "rx_frame_err": 0,
+            "rx_over_err": 0,
+            "rx_crc_err": 0,
+            "collisions": 0,
+            "duration_sec": 101,
+            "duration_nsec": 547000000,
+            "port_no": "LOCAL"
+        },
+        {
+            "rx_packets": 11,
+            "tx_packets": 128,
+            "rx_bytes": 926,
+            "tx_bytes": 9185,
+            "rx_dropped": 0,
+            "tx_dropped": 0,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "rx_frame_err": 0,
+            "rx_over_err": 0,
+            "rx_crc_err": 0,
+            "collisions": 0,
+            "duration_sec": 101,
+            "duration_nsec": 553000000,
+            "port_no": 1
+        },
+        {
+            "rx_packets": 127,
+            "tx_packets": 128,
+            "rx_bytes": 9095,
+            "tx_bytes": 9155,
+            "rx_dropped": 0,
+            "tx_dropped": 0,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "rx_frame_err": 0,
+            "rx_over_err": 0,
+            "rx_crc_err": 0,
+            "collisions": 0,
+            "duration_sec": 101,
+            "duration_nsec": 554000000,
+            "port_no": 2
+        },
+        {
+            "rx_packets": 127,
+            "tx_packets": 128,
+            "rx_bytes": 9095,
+            "tx_bytes": 9155,
+            "rx_dropped": 0,
+            "tx_dropped": 0,
+            "rx_errors": 0,
+            "tx_errors": 0,
+            "rx_frame_err": 0,
+            "rx_over_err": 0,
+            "rx_crc_err": 0,
+            "collisions": 0,
+            "duration_sec": 101,
+            "duration_nsec": 553000000,
+            "port_no": 3
+        }
+    ]
+}
