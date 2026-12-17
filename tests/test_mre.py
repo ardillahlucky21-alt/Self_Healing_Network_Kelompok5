@@ -12,6 +12,13 @@ def buat_incident(suspect=None):
     }
 
 
+def buat_kemacetan(**tambahan):
+    inc = {'type': 'BANDWIDTH_CONGESTION', 'source': 's1', 'target': 's4',
+           'affected_switch': 's1', 'affected_port': 2, 'detail': []}
+    inc.update(tambahan)
+    return inc
+
+
 SUSPECT = {'host': 'h3', 'switch': 's2', 'port': 3}
 
 
@@ -48,15 +55,13 @@ def test_isolasi_dimatikan(monkeypatch):
 
 
 def test_kemacetan_layak():
-    inc = {'type': 'BANDWIDTH_CONGESTION', 'source': 's1', 'target': 's4',
-           'affected_switch': 's1', 'affected_port': 2, 'detail': []}
-    assert analisis_dan_putuskan(inc, jalur_cadangan_layak=True)['action'] == 'REROUTE_TRAFFIC'
+    d = analisis_dan_putuskan(buat_kemacetan(), jalur_cadangan_layak=True)
+    assert d['action'] == 'REROUTE_TRAFFIC'
 
 
 def test_kemacetan_tidak_layak():
-    inc = {'type': 'BANDWIDTH_CONGESTION', 'source': 's1', 'target': 's4',
-           'affected_switch': 's1', 'affected_port': 2, 'detail': []}
-    assert analisis_dan_putuskan(inc, jalur_cadangan_layak=False)['action'] == 'MONITOR'
+    d = analisis_dan_putuskan(buat_kemacetan(), jalur_cadangan_layak=False)
+    assert d['action'] == 'MONITOR'
 
 
 def test_tipe_tidak_dikenal():
@@ -72,3 +77,31 @@ def test_catat_audit(tmp_path):
     baris = f.read_text(encoding='utf-8').strip().split('\n')
     assert len(baris) == 2  # ditambah, bukan ditimpa
     assert 'RESTORE_FLOW_RULES' in baris[0] and 'ISOLATE_PORT' in baris[0]
+
+
+# --- Skenario B: jalur_cadangan_layak dihitung dari incident['backup_usage'] ---
+def test_cadangan_longgar_dari_backup_usage():
+    d = analisis_dan_putuskan(buat_kemacetan(backup_usage=20.0))
+    assert d['action'] == 'REROUTE_TRAFFIC'
+
+
+def test_cadangan_penuh_dari_backup_usage():
+    d = analisis_dan_putuskan(buat_kemacetan(backup_usage=95.0))
+    assert d['action'] == 'MONITOR'
+
+
+def test_field_backup_usage_tidak_ada():
+    d = analisis_dan_putuskan(buat_kemacetan())
+    assert d['action'] == 'MONITOR'
+    assert 'tidak ada' in d['reason']
+
+
+def test_tepat_di_ambang_dianggap_tidak_layak():
+    batas = config.CONGESTION_THRESHOLD * 100
+    d = analisis_dan_putuskan(buat_kemacetan(backup_usage=batas))
+    assert d['action'] == 'MONITOR'
+
+
+def test_parameter_eksplisit_mengalahkan_incident():
+    d = analisis_dan_putuskan(buat_kemacetan(backup_usage=95.0), jalur_cadangan_layak=True)
+    assert d['action'] == 'REROUTE_TRAFFIC'

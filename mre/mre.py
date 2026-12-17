@@ -8,11 +8,28 @@ from datetime import datetime
 import config  # dibaca saat fungsi dipanggil, supaya tes bisa mengubah ENABLE_ISOLATION
 
 
-def analisis_dan_putuskan(incident, jalur_cadangan_layak=False):
+def _pemakaian_cadangan(incident):
+    """Ambil incident['backup_usage'] (persen). Tidak ada / bukan angka -> None."""
+    nilai = incident.get('backup_usage')
+    if isinstance(nilai, bool) or not isinstance(nilai, (int, float)):
+        return None
+    return nilai
+
+
+def jalur_cadangan_layak_dari_incident(incident):
+    """Murni: jalur cadangan layak bila pemakaiannya di bawah ambang (dalam persen)."""
+    pakai = _pemakaian_cadangan(incident)
+    if pakai is None:
+        return False  # data tidak ada -> anggap tidak layak (hindari reroute buta)
+    return pakai < config.CONGESTION_THRESHOLD * 100
+
+
+def analisis_dan_putuskan(incident, jalur_cadangan_layak=None):
     """Terima satu incident (dictionary), kembalikan decision (dictionary).
 
     jalur_cadangan_layak: hanya dipakai untuk BANDWIDTH_CONGESTION (Skenario B).
-    Nilainya dihitung pihak lain (cek utilisasi port jalur cadangan), bukan di sini.
+      None  -> dihitung dari incident['backup_usage'] (persen, dari detektor).
+      True/False -> dipakai apa adanya (untuk tes atau penentuan dari luar).
     """
     # Kerangka decision. Semua field kontrak selalu ada supaya modul lain tidak error.
     decision = {
@@ -62,12 +79,21 @@ def analisis_dan_putuskan(incident, jalur_cadangan_layak=False):
 
     # Kasus 3: link penuh -> alihkan trafik, tapi hanya bila jalur cadangan layak
     elif tipe == 'BANDWIDTH_CONGESTION':
+        if jalur_cadangan_layak is None:
+            jalur_cadangan_layak = jalur_cadangan_layak_dari_incident(incident)
+        pakai = _pemakaian_cadangan(incident)
         if jalur_cadangan_layak:
             decision['action'] = 'REROUTE_TRAFFIC'
-            decision['reason'] = 'Jalur utama macet dan jalur cadangan masih longgar, trafik dialihkan.'
+            info = ' (pemakaian %s%%)' % pakai if pakai is not None else ''
+            decision['reason'] = 'Jalur utama macet dan jalur cadangan masih longgar%s, trafik dialihkan.' % info
         else:
             decision['action'] = 'MONITOR'
-            decision['reason'] = 'Jalur utama macet tetapi jalur cadangan tidak layak, jadi tidak dialihkan (hindari reroute buta).'
+            if pakai is None:
+                decision['reason'] = ('Jalur utama macet, tetapi data pemakaian jalur cadangan tidak ada, '
+                                      'jadi dianggap tidak layak dan tidak dialihkan.')
+            else:
+                decision['reason'] = ('Jalur utama macet tetapi jalur cadangan tidak layak (pemakaian %s%%), '
+                                      'jadi tidak dialihkan (hindari reroute buta).' % pakai)
 
     # Kasus 4: tipe tidak dikenal -> jangan bertindak
     else:
@@ -79,7 +105,8 @@ def analisis_dan_putuskan(incident, jalur_cadangan_layak=False):
 
 def catat_audit(decision, path=None):
     """Tambah satu baris ke audit.log: timestamp | incident | action | support_action | reason."""
-    path = path or config.AUDIT_LOG_FILE  # nama file dari config.py
+    # Nama file dari config.py bila ada; kalau tidak, pakai 'audit.log'.
+    path = path or getattr(config, 'AUDIT_LOG_FILE', 'audit.log')
     waktu = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     baris = ' | '.join([
         waktu,
