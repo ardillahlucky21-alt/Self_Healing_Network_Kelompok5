@@ -1,4 +1,4 @@
-"""detector.py (Anggota 2): tahap DETECT.
+"""tahap DETECT.
 
 Analogi kota: flow rule = rambu lalu lintas di persimpangan (switch).
 Detektor berkeliling, membaca semua rambu, lalu membandingkannya dengan
@@ -216,7 +216,7 @@ def cek_kemacetan(port_stats_sekarang, port_stats_sebelumnya, selisih_detik,
     if selisih_detik <= 0:
         raise ValueError('selisih_detik harus > 0')
     selisih_byte = max(0, _tx_bytes(port_stats_sekarang, no_port)
-                          - _tx_bytes(port_stats_sebelumnya, no_port))
+                       - _tx_bytes(port_stats_sebelumnya, no_port))
     mbps = (selisih_byte * 8) / (selisih_detik * 1_000_000)
     utilisasi = mbps / config.PRIMARY_BW
     if utilisasi < config.CONGESTION_THRESHOLD:
