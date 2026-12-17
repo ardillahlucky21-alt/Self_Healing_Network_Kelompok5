@@ -137,7 +137,7 @@ def flow_sah(dpid, flow):
     mac = _mac_aturan_baseline(dpid, flow)
     if mac is None:
         return False
-    port_resmi = {m.lower(): port for m, port in config.BASELINE[dpid]}[mac]
+    port_resmi = {m.lower(): port for m, port in config.BASELINE.get(dpid, [])}[mac]
     return _aksi(flow) == ['OUTPUT:%d' % port_resmi]
 
 
