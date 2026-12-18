@@ -48,15 +48,15 @@ Tabel ini diperbarui sesuai kondisi kode pada repositori.
 
 | Komponen | Status |
 |---|---|
-| Topologi diamond dan koneksi ke Ryu | Terimplementasi (`pingall` tanpa paket hilang, iperf3 mendekati batas link 10 Mbps) |
-| Monitoring dan deteksi flow rule tidak sah | Terimplementasi; teruji pada data asli Ryu (pytest) |
-| MRE dan audit log keputusan | (isi) |
-| Pemulihan flow rule ke baseline | (isi) |
-| Isolasi port (aksi pendukung Skenario A) | (isi) |
-| Verifikasi otomatis (ping) | (isi) |
-| Deteksi bandwidth congestion (Skenario B) | (isi) |
-| Rerouting berbasis Dijkstra (Skenario B) | (isi) |
-| Verifikasi throughput (iperf3) | (isi) |
+| Topologi diamond dan koneksi ke Ryu | Terimplementasi (`pingall` 0% packet loss, iperf3 jalur utama berfungsi) |
+| Monitoring dan deteksi flow rule tidak sah | Terimplementasi; teruji pada data asli Ryu (`tests/sample_flow_*.json`) dan unit test (`pytest`) |
+| MRE dan audit log keputusan | Terimplementasi (`mre/mre.py`, `audit.log`); 14 unit test lulus |
+| Pemulihan flow rule ke baseline | Terimplementasi (`RESTORE_FLOW_RULES` di `recovery/recovery.py`); teruji pada Skenario A |
+| Isolasi port (aksi pendukung Skenario A) | Terimplementasi (`isolation/isolation.py`, priority 200, cookie `0xBA60`); teruji pada Skenario A |
+| Verifikasi otomatis (ping) | Terimplementasi (`verification/verifier.py`); memverifikasi `h1→h2` (0% loss) dan isolasi `h3→h1` (100% loss) |
+| Deteksi bandwidth congestion (Skenario B) | Terimplementasi; teruji nyata pada `s1` port 2 (utilisasi 95,0%) |
+| Rerouting berbasis Dijkstra (Skenario B) | Sebagian (pemasangan aturan jalur cadangan `0xBA5F` teruji nyata; pemanggilan dinamis Dijkstra di `alihkan_ke_cadangan()` sudah ada di kode namun belum terbukti pada log run nyata) |
+| Verifikasi throughput (iperf3) | Sebagian (`mulai_beban` & `baca_bitrate` sudah ada di repositori, namun perbandingan throughput sebelum/sesudah reroute belum terekam pada run nyata) |
 
 ## 5. Arsitektur Sistem
 
@@ -289,17 +289,17 @@ Tabel hasil (diisi dari eksekusi sistem):
 
 | Metrik | Kondisi normal | Saat gangguan | Setelah pemulihan |
 |---|---|---|---|
-| Packet loss (%) | | | |
-| Latency rata-rata (ms) | | | |
-| Waktu pemulihan (detik) | | | |
+| Packet loss (%) | 0% (h1–h2); 0% (h3–h1) | Tidak diukur | 0% (h1–h2); 100% (h3–h1 terisolasi) |
+| Latency rata-rata (ms) | 0,356 ms (h1–h2); 0,183 ms (h3–h1) | Tidak diukur | 0,16–0,206 ms (h1–h2) |
+| Waktu pemulihan (detik) | - | - | Deteksi: ~0,64 s; Aksi: 0,02 s; Verifikasi selesai: 2,06–2,07 s |
 
 **Skenario B**
 
 | Metrik | Kondisi normal | Saat kemacetan | Setelah rerouting |
 |---|---|---|---|
-| Throughput (Mbps) | | | |
-| Latency rata-rata (ms) | | | |
-| Pemakaian link utama (%) | | | |
+| Throughput (Mbps) | Tidak diukur terpisah | Beban iperf3 (port s1 95,0%) | 41,3 Mbps (sender) / 40,9 Mbps (receiver) keseluruhan 40 s (sebelum/sesudah belum terpisah) |
+| Latency rata-rata (ms) | 0,2 ms | Tidak diukur | 20,958 ms |
+| Pemakaian link utama (%) | 0% (idle) | 95,0% | Dialihkan ke jalur cadangan (3.082 paket via port 3; aksi 0,01 s, verifikasi 2,07 s) |
 
 ## 12. Struktur Repositori dan Pembagian Peran
 
