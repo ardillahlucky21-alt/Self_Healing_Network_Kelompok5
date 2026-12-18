@@ -86,12 +86,6 @@ from config import RECOVERY_COOKIE
 REROUTE_PRIORITY = 20
 
 # (dpid, MAC tujuan, port keluar) sesuai blueprint bagian 8 langkah 4
-ATURAN_CADANGAN = [
-    (1, H2_MAC, 3),  # s1: tujuan h2 keluar port 3 (menuju s3)
-    (3, H2_MAC, 2),  # s3: tujuan h2 keluar port 2 (menuju s4)
-    (3, H1_MAC, 1),  # s3: tujuan h1 keluar port 1 (menuju s1)
-    (4, H1_MAC, 2),  # s4: tujuan h1 keluar port 2 (menuju s3)
-]
 
 
 def alihkan_ke_cadangan():
@@ -101,7 +95,7 @@ def alihkan_ke_cadangan():
     jalur = hitung_jalur(('s1', 's2'))
 
     # Catat jalur yang dipilih
-    logger.info("[RECOVERY] Jalur cadangan terpilih: %s", " -> ".join(jalur))
+    print("[ACT] Dijkstra: link s1-s2 macet, jalur cadangan: " + " -> ".join(jalur))
 
     # Buat aturan berdasarkan jalur hasil Dijkstra
     aturan = turunkan_aturan(jalur)
