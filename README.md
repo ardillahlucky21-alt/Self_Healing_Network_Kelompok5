@@ -1,8 +1,8 @@
-# Self-Healing Network berbasis Software-Defined Networking
+# Framework ARION: Self-Healing Network berbasis Software-Defined Networking (SDN)
 
-Prototipe jaringan yang mampu mendeteksi gangguan, menganalisis penyebabnya, memilih tindakan, memulihkan diri, dan memverifikasi hasilnya secara otomatis. Dibangun dengan Mininet, Open vSwitch, Ryu Controller (OpenFlow 1.3), dan pendekatan rule-based Monitoring-Reasoning-Execution (MRE).
+ARION (Autonomous Routing Isolation & Optimization Network) adalah prototipe jaringan otonom yang mampu mendeteksi gangguan, menganalisis penyebabnya, memilih tindakan mitigasi, memulihkan diri, dan memverifikasi hasilnya secara otomatis. Dibangun menggunakan Mininet, Open vSwitch, Ryu Controller (OpenFlow 1.3), dan pendekatan rule-based Monitoring-Reasoning-Execution (MRE).
 
-Proyek Akhir Mata Kuliah Jaringan Komputer, Kelompok 5, Desember 2026.
+Proyek Akhir Mata Kuliah Jaringan Komputer, Kelompok 5, 18 Desember 2026.
 
 ---
 
@@ -46,17 +46,18 @@ Tujuan sistem:
 
 Tabel ini diperbarui sesuai kondisi kode pada repositori.
 
+Tabel ini diperbarui sesuai kondisi akhir kode dan hasil pengujian integrasi pada repositori:
+
 | Komponen | Status |
 |---|---|
-| Topologi diamond dan koneksi ke Ryu | Terimplementasi (`pingall` 0% packet loss, iperf3 jalur utama berfungsi) |
-| Monitoring dan deteksi flow rule tidak sah | Terimplementasi; teruji pada data asli Ryu (`tests/sample_flow_*.json`) dan unit test (`pytest`) |
-| MRE dan audit log keputusan | Terimplementasi (`mre/mre.py`, `audit.log`); 14 unit test lulus |
-| Pemulihan flow rule ke baseline | Terimplementasi (`RESTORE_FLOW_RULES` di `recovery/recovery.py`); teruji pada Skenario A |
-| Isolasi port (aksi pendukung Skenario A) | Terimplementasi (`isolation/isolation.py`, priority 200, cookie `0xBA60`); teruji pada Skenario A |
-| Verifikasi otomatis (ping) | Terimplementasi (`verification/verifier.py`); memverifikasi `h1→h2` (0% loss) dan isolasi `h3→h1` (100% loss) |
-| Deteksi bandwidth congestion (Skenario B) | Terimplementasi; teruji nyata pada `s1` port 2 (utilisasi 95,0%) |
-| Rerouting berbasis Dijkstra (Skenario B) | Sebagian (pemasangan aturan jalur cadangan `0xBA5F` teruji nyata; pemanggilan dinamis Dijkstra di `alihkan_ke_cadangan()` sudah ada di kode namun belum terbukti pada log run nyata) |
-| Verifikasi throughput (iperf3) | Sebagian (`mulai_beban` & `baca_bitrate` sudah ada di repositori, namun perbandingan throughput sebelum/sesudah reroute belum terekam pada run nyata) |
+| Topologi *diamond* dan koneksi ke Ryu | Terimplementasi (`pingall` 0% *packet loss*, `iperf3` jalur utama berfungsi) |
+| Monitoring dan deteksi *flow rule* tidak sah | Terimplementasi; teruji pada data asli Ryu (`tests/sample_flow_*.json`) dan *unit test* (`pytest`) |
+| MRE dan *audit log* keputusan | Terimplementasi (`mre/mre.py`, `audit.log`); 63 *unit test* lulus 100% |
+| Pemulihan *flow rule* ke *baseline* | Terimplementasi (`RESTORE_FLOW_RULES` di `recovery/recovery.py`); teruji pada Skenario A |
+| Isolasi *port* (aksi pendukung Skenario A) | Terimplementasi (`isolation/isolation.py`, `priority=200`, `cookie=0xBA60`); teruji pada Skenario A |
+| Verifikasi otomatis (`ping` dan `iperf3`) | Terimplementasi (`verification/verifier.py`); memverifikasi `h1→h2` (0% *loss*), isolasi `h3→h1` (100% *loss*), dan perbandingan *bitrate* `iperf3` |
+| Deteksi *bandwidth congestion* (Skenario B) | Terimplementasi; teruji otomatis penuh (`--skenario-b`) pada `s1` port 2 (utilisasi 89,75%) |
+| *Rerouting* berbasis Dijkstra (Skenario B) | Terimplementasi; perhitungan rute dinamis Dijkstra (`s1 -> s3 -> s4`) dan pemasangan aturan `0xBA5F` (`priority=20`) terbukti pada jaringan nyata |
 
 ## 5. Arsitektur Sistem
 
@@ -276,30 +277,32 @@ Catatan: QoS atau traffic shaping hanya mengatur prioritas paket dan tidak menam
 Metrik yang dicatat pada setiap skenario:
 
 | Metrik | Alat | Keterangan |
-|---|---|---|
-| Packet loss (%) | ping | Konektivitas h1 ke h2 |
-| Latency rata-rata (ms) | ping | Waktu tempuh paket |
-| Throughput (Mbps) | iperf3 | Skenario B |
-| Pemakaian link (%) | Port statistics | Dihitung dari selisih `tx_bytes` |
-| Waktu pemulihan (detik) | Log sistem | Dari gangguan terdeteksi sampai verifikasi berhasil |
+| :--- | :--- | :--- |
+| Packet loss (%) | `ping` | Konektivitas `h1` ke `h2` dan verifikasi isolasi `h3` ke `h1` |
+| Latency rata-rata (ms) | `ping` | Waktu tempuh paket bolak-balik (*RTT*) |
+| Throughput (Mbps) | `iperf3` | Perbandingan rata-rata *bitrate* sebelum dan sesudah *rerouting* (Skenario B) |
+| Pemakaian link (%) | *Port statistics* | Dihitung dari selisih *counter* `tx_bytes` antar-siklus |
+| Waktu pemulihan (detik) | Log sistem | Durasi dari gangguan terdeteksi, eksekusi aksi, hingga verifikasi selesai |
 
-Tabel hasil (diisi dari eksekusi sistem):
+### Tabel Hasil Pengujian
 
-**Skenario A**
+**Skenario A (Routing Manipulation)**
 
 | Metrik | Kondisi normal | Saat gangguan | Setelah pemulihan |
-|---|---|---|---|
-| Packet loss (%) | 0% (h1–h2); 0% (h3–h1) | Tidak diukur | 0% (h1–h2); 100% (h3–h1 terisolasi) |
-| Latency rata-rata (ms) | 0,356 ms (h1–h2); 0,183 ms (h3–h1) | Tidak diukur | 0,16–0,206 ms (h1–h2) |
-| Waktu pemulihan (detik) | - | - | Deteksi: ~0,64 s; Aksi: 0,02 s; Verifikasi selesai: 2,06–2,07 s |
+| :--- | :--- | :--- | :--- |
+| **Packet loss (%)** | `0%` (`h1–h2`); `0%` (`h3–h1`) | Trafik dibelokkan ke `h3` | `0%` (`h1–h2`); `100%` (`h3–h1` terisolasi) |
+| **Latency rata-rata (ms)** | `0,356 ms` (`h1–h2`); `0,183 ms` (`h3–h1`) | Tidak diukur | `0,16–0,206 ms` (`h1–h2`) |
+| **Waktu pemulihan (detik)** | - | - | Deteksi: `0,64 s`; Aksi: `0,02 s`; Verifikasi selesai: `2,06–2,07 s` |
 
-**Skenario B**
+**Skenario B (Bandwidth Congestion — `--skenario-b`)**
 
-| Metrik | Kondisi normal | Saat kemacetan | Setelah rerouting |
-|---|---|---|---|
-| Throughput (Mbps) | Tidak diukur terpisah | Beban iperf3 (port s1 95,0%) | 41,3 Mbps (sender) / 40,9 Mbps (receiver) keseluruhan 40 s (sebelum/sesudah belum terpisah) |
-| Latency rata-rata (ms) | 0,2 ms | Tidak diukur | 20,958 ms |
-| Pemakaian link utama (%) | 0% (idle) | 95,0% | Dialihkan ke jalur cadangan (3.082 paket via port 3; aksi 0,01 s, verifikasi 2,07 s) |
+| Metrik | Kondisi normal | Saat kemacetan | Setelah *rerouting* |
+| :--- | :--- | :--- | :--- |
+| **Throughput server (`iperf3`)** | Jalur utama 10 Mbps | Rata-rata **16,00 Mbps** (4 interval) | Meningkat menjadi **27,14 Mbps** (8 interval, +69,6%) |
+| **Latency rata-rata (ms)** | `0,14 ms` | Tidak diukur | `20,666 ms` |
+| **Pemakaian link utama & waktu** | `0%` (*idle*) | `89,75%` (`s1` port 2) | Dialihkan Dijkstra (`s1 -> s3 -> s4` via port 3; aksi `0,02 s`, verifikasi `2,06 s`, `0,0% loss`) |
+
+---
 
 ## 12. Struktur Repositori dan Pembagian Peran
 
@@ -358,18 +361,24 @@ Skrip `setup_debian.sh` pada repositori ini menjalankan seluruh langkah pemasang
 
 Versi yang digunakan dicatat pada saat instalasi: Debian, Python, Mininet, Open vSwitch, Ryu, dan OpenFlow 1.3.
 
-### Menjalankan sistem (tiga terminal, urutan berurutan)
+### Perintah Menjalankan Simulasi (Mode Nyata)
+
+Pastikan `USE_DUMMY = False` pada `main.py`, lalu jalankan terminal secara berurutan:
 
 ```bash
 # Terminal 1: Ryu Controller (venv aktif, tanpa sudo)
+source .venv/bin/activate
 ryu-manager --observe-links ryu.app.rest_topology ryu.app.ofctl_rest controller/baseline_app.py
 
-# Terminal 2: topologi dan siklus self-healing (Python sistem, terminal tanpa venv)
-sudo /usr/bin/python3 main.py
+# Terminal 2 (Pilihan 1 - Skenario A): Topologi dan siklus self-healing
+sudo /usr/bin/python3 -u main.py
 
-# Terminal 3: injeksi gangguan Skenario A
+# Terminal 3 (Injeksi gangguan Skenario A saat menjalankan Pilihan 1)
 sudo ovs-ofctl -O OpenFlow13 add-flow s2 \
     "priority=100,eth_dst=00:00:00:00:00:02,actions=output:3"
+
+# Terminal 2 (Pilihan 2 - Skenario B Otomatis Penuh):
+sudo /usr/bin/python3 -u main.py --skenario-b
 ```
 
 ### Menjalankan pengujian unit
